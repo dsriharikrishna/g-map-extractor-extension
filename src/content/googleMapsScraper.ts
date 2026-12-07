@@ -2,8 +2,6 @@ import { BusinessRecord } from '../types/business';
 import {
     sleep,
     waitForElement,
-    scrollElement,
-    isScrolledToBottom,
     getTextContent,
     getAttribute,
     parseRating,
@@ -101,7 +99,7 @@ export class GoogleMapsScraper {
         const links: string[] = [];
         const seenUrls = new Set<string>();
         let noNewResultsCount = 0;
-        const maxNoNewResults = 5;
+        const maxNoNewResults = 6;
 
         while (this.isRunning && links.length < this.maxResults) {
             const cards = Array.from(document.querySelectorAll(this.SELECTORS.resultCard));
@@ -111,30 +109,34 @@ export class GoogleMapsScraper {
                 if (links.length >= this.maxResults) break;
 
                 const linkElement = card.querySelector(this.SELECTORS.link) as HTMLAnchorElement;
-                if (linkElement && linkElement.href && !seenUrls.has(linkElement.href)) {
-                    seenUrls.add(linkElement.href);
-                    links.push(linkElement.href);
-                    newResultsFound = true;
+                if (linkElement && linkElement.href) {
+                    const canonicalUrl = linkElement.href.split('?')[0];
+                    if (!seenUrls.has(canonicalUrl)) {
+                        seenUrls.add(canonicalUrl);
+                        links.push(linkElement.href);
+                        newResultsFound = true;
+                    }
                 }
             }
 
             if (!newResultsFound) {
                 noNewResultsCount++;
-                if (noNewResultsCount >= maxNoNewResults) {
+                // Check if Google Maps explicitly says we reached the end of the list
+                const endOfList = container.textContent?.includes("You've reached the end of the list");
+                if (endOfList || noNewResultsCount >= maxNoNewResults) {
                     break;
                 }
             } else {
                 noNewResultsCount = 0;
             }
 
-            // Scroll to load more
+            // Scroll to bottom of container to trigger Google Maps infinite scroll
             if (links.length < this.maxResults && this.isRunning) {
-                scrollElement(container, 1000);
+                container.scrollTo({
+                    top: container.scrollHeight,
+                    behavior: 'smooth',
+                });
                 await sleep(this.delayBetweenScrolls);
-
-                if (isScrolledToBottom(container)) {
-                    break;
-                }
             }
         }
 
@@ -151,9 +153,15 @@ export class GoogleMapsScraper {
             const link = links[i];
 
             try {
-                // Click on the listing (navigate to it)
-                const linkElement = document.querySelector(`a[href="${link}"]`) as HTMLAnchorElement;
+                // Find the listing link in the DOM (match by full href or canonical path)
+                const canonicalLink = link.split('?')[0];
+                const allLinks = Array.from(document.querySelectorAll(this.SELECTORS.link)) as HTMLAnchorElement[];
+                const linkElement = allLinks.find(
+                    (el) => el.href === link || el.href.split('?')[0] === canonicalLink
+                );
+
                 if (linkElement) {
+                    linkElement.scrollIntoView({ block: 'center' });
                     linkElement.click();
                     await sleep(2000); // Wait for detail panel to load
 

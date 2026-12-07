@@ -18,37 +18,45 @@ function normalizeString(str: string | null): string {
 
 /**
  * Generate a unique key for a business record
- * Uses combination of name, address, and phone for best accuracy
+ * Uses canonical Place ID / Google Maps URL path, or normalized name + address/phone
  */
 function generateRecordKey(record: BusinessRecord): string {
-    const parts: string[] = [];
+    // 1. Place ID is the most reliable unique identifier
+    if (record.placeId) {
+        return `place:${normalizeString(record.placeId)}`;
+    }
 
-    // Primary identifier: Google Maps URL or Place ID
+    // 2. Canonical Google Maps URL (strip query params and hash)
     if (record.googleMapsUrl) {
-        parts.push(normalizeString(record.googleMapsUrl));
-    } else if (record.placeId) {
-        parts.push(normalizeString(record.placeId));
+        try {
+            const url = new URL(record.googleMapsUrl);
+            const canonicalPath = normalizeString(url.origin + url.pathname);
+            if (canonicalPath) {
+                return `url:${canonicalPath}`;
+            }
+        } catch {
+            // Fallback if URL parsing fails
+            const cleanUrl = record.googleMapsUrl.split('?')[0].split('#')[0];
+            if (cleanUrl) {
+                return `url:${normalizeString(cleanUrl)}`;
+            }
+        }
     }
 
-    // Secondary identifiers
-    if (record.name) {
-        parts.push(normalizeString(record.name));
+    // 3. Secondary identifiers: name + (address or phone)
+    const name = normalizeString(record.name);
+    const address = normalizeString(record.address);
+    const phone = normalizeString(record.phone);
+
+    if (name && (address || phone)) {
+        return `nap:${name}|${address || phone}`;
     }
 
-    if (record.address) {
-        parts.push(normalizeString(record.address));
+    // Fallback: use name if available, otherwise full record
+    if (name) {
+        return `name:${name}`;
     }
 
-    if (record.phone) {
-        parts.push(normalizeString(record.phone));
-    }
-
-    // If we have at least name + (address OR phone), that's good enough
-    if (parts.length >= 2) {
-        return parts.join('|');
-    }
-
-    // Fallback: use all available data
     return JSON.stringify(record);
 }
 
